@@ -32,8 +32,8 @@ type PodSetSpec struct {
 	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
 
 	// foo is an example field of PodSet. Edit podset_types.go to remove/update
-	// +optional
-	Foo *string `json:"foo,omitempty"`
+	Replicas int32  `json:"replicas"`
+	Image    string `json:"image"`
 }
 
 // PodSetStatus defines the observed state of PodSet.
@@ -53,10 +53,8 @@ type PodSetStatus struct {
 	// - "Degraded": the resource failed to reach or maintain its desired state
 	//
 	// The status of each condition is one of True, False, or Unknown.
-	// +listType=map
-	// +listMapKey=type
-	// +optional
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	Ready   bool   `json:"ready"`
+	Message string `json:"message,omitempty"`
 }
 
 // +kubebuilder:object:root=true

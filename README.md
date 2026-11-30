@@ -13,4 +13,5 @@ PodSetStatus
 	Message string `json:"message,omitempty"`
 
 
+make manifests
 ```

@@ -7,3 +7,5 @@ metadata:
   name: podset-sample
 spec:
   # TODO(user): Add fields here
+  replicas: 3
+  image: nginx:latest

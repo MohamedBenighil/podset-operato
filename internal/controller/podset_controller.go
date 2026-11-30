@@ -24,7 +24,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	"fmt"
 	appsv1 "github.com/chadmcrowell/podset-operator/api/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // PodSetReconciler reconciles a PodSet object
@@ -36,6 +40,8 @@ type PodSetReconciler struct {
 // +kubebuilder:rbac:groups=apps.example.com,resources=podsets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps.example.com,resources=podsets/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=apps.example.com,resources=podsets/finalizers,verbs=update
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch;create;update;patch;delete
+
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -47,9 +53,61 @@ type PodSetReconciler struct {
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
 func (r *PodSetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	_ = logf.FromContext(ctx)
+	log := logf.FromContext(ctx)
 
-	// TODO(user): your logic here
+	// step 1 : Fetch the PodSet resource
+	var podSet appsv1.PodSet
+	if err := r.Get(ctx, req.NamespacedName, &podSet); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	// step 2 : Log what we found
+	log.Info("Reconciling PodSet", "name", podSet.Name, "replicas", podSet.Spec.Replicas)
+
+	// Step 3: Create or update a ConfigMap
+	configMap := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      podSet.Name + "-config",
+			Namespace: podSet.Namespace,
+		},
+		Data: map[string]string{
+			"replicas": fmt.Sprintf("%d", podSet.Spec.Replicas),
+			"image":    podSet.Spec.Image,
+			"status":   "managed-by-operator",
+		},
+	}
+
+	// Step 4:  Set PodSet as owner of ConfigMap (for garbage collection)
+	if err := ctrl.SetControllerReference(&podSet, configMap, r.Scheme); err != nil {
+		log.Error(err, "Failed to set controller reference")
+		return ctrl.Result{}, err
+	}
+
+	// Step 5:  Create or update ConfigMap
+	err := r.Create(ctx, configMap)
+	if err != nil {
+		if errors.IsAlreadyExists(err) {
+			log.Info("ConfigMap already exists, updating")
+			if err := r.Update(ctx, configMap); err != nil {
+				log.Error(err, "Failed to update ConfigMap")
+				return ctrl.Result{}, err
+			}
+		} else {
+			log.Error(err, "Failed to create ConfigMap")
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Step 6:  Update PodSet status
+	podSet.Status.Ready = true
+	podSet.Status.Message = "ConfigMap created successfully"
+	if err := r.Status().Update(ctx, &podSet); err != nil {
+		log.Error(err, "Failed to update PodSet status")
+		return ctrl.Result{}, err
+	}
+
+	// Step 7
+	log.Info("Successfully reconciled PodSet")
 
 	return ctrl.Result{}, nil
 }
